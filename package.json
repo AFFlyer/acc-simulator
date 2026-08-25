@@ -1,0 +1,27 @@
+{
+  "name": "acc-simulator",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Deterministic browser-based adaptive cruise control simulator",
+  "keywords": [
+    "adaptive-cruise-control",
+    "vehicle-simulation",
+    "control-systems",
+    "traffic-simulation"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AFFlyer/acc-simulator.git"
+  },
+  "homepage": "https://github.com/AFFlyer/acc-simulator#readme",
+  "bugs": {
+    "url": "https://github.com/AFFlyer/acc-simulator/issues"
+  },
+  "scripts": {
+    "test": "node test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

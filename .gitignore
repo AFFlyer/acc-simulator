@@ -1,0 +1,7 @@
+.DS_Store
+node_modules/
+coverage/
+*.log
+
+# Unpublished design paper (kept local until a separate release)
+paper/

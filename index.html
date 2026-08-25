@@ -1,0 +1,1610 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ACC シミュレーター — Adaptive Cruise Control</title>
+<style>
+  :root{
+    --bg:#0e1116; --panel:#151b23; --panel2:#10151c; --line:#232b36;
+    --text:#dbe4ee; --dim:#8b98a8; --accent:#35c4dc; --green:#3ddc84;
+    --amber:#ffb454; --red:#ff5252; --blue:#4aa3ff;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:"Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
+  }
+  header{
+    padding:14px 20px 10px; border-bottom:1px solid var(--line);
+    display:flex; align-items:baseline; gap:14px; flex-wrap:wrap;
+  }
+  header h1{font-size:18px; margin:0; letter-spacing:.02em}
+  header .sub{color:var(--dim); font-size:12px}
+  main{
+    display:grid; grid-template-columns:minmax(560px,1fr) 330px;
+    gap:14px; padding:14px 20px 0; max-width:1440px; margin:0 auto;
+  }
+  @media (max-width:1020px){ main{grid-template-columns:1fr} }
+  .card{
+    background:var(--panel); border:1px solid var(--line); border-radius:12px;
+    overflow:hidden;
+  }
+  #road{display:block; width:100%; height:430px; cursor:crosshair}
+  aside{display:flex; flex-direction:column; gap:14px}
+  .controls{padding:14px; display:flex; flex-direction:column; gap:12px}
+  .ctl-row label{display:flex; justify-content:space-between; font-size:12px; color:var(--dim); margin-bottom:4px}
+  .ctl-row label b{color:var(--text); font-variant-numeric:tabular-nums}
+  input[type=range]{width:100%; accent-color:var(--accent)}
+  .btns{display:flex; flex-wrap:wrap; gap:6px}
+  button{
+    background:var(--panel2); color:var(--text); border:1px solid var(--line);
+    border-radius:999px; padding:7px 12px; font-size:12.5px; cursor:pointer;
+  }
+  button:hover{border-color:var(--accent)}
+  button:focus-visible,input:focus-visible,summary:focus-visible{
+    outline:3px solid color-mix(in srgb,var(--accent) 65%,white); outline-offset:2px;
+  }
+  button.active{border-color:var(--accent); color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent)}
+  .transport{display:flex; gap:8px}
+  .transport button{flex:1}
+  .hint{font-size:11.5px; color:var(--dim); line-height:1.6}
+  kbd{background:#1c242e;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;font-size:11px}
+  #chartsWrap{margin:14px 20px 0; max-width:1440px}
+  #chartsWrap .card{padding:8px 8px 4px}
+  #charts{display:block; width:100%; height:300px}
+  .sens summary{cursor:pointer; font-size:12px; color:var(--dim)}
+  .sens label{display:flex; justify-content:space-between; font-size:11px; color:var(--dim); margin-top:8px; margin-bottom:2px}
+  .sens label b{color:var(--text); font-variant-numeric:tabular-nums}
+  footer{
+    max-width:1440px; margin:0 auto; padding:14px 24px 34px; color:var(--dim);
+    font-size:12px; line-height:1.75;
+  }
+  footer h2{font-size:13px; color:var(--text); margin:14px 0 4px}
+  footer code{background:#1a212b; padding:1px 5px; border-radius:4px; font-size:11.5px}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+  @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>🚗 ACC シミュレーター</h1>
+  <span class="sub">Adaptive Cruise Control — CTHG / IDM / PID 切替 + TTC 安全レイヤ + センサ劣化シミュレーション</span>
+</header>
+
+<main>
+  <div class="card"><canvas id="road" role="img" aria-label="ACC走行状況。現在状態は操作パネル下部の読み上げ領域でも通知されます。"></canvas></div>
+
+  <aside>
+    <div class="card controls">
+      <div class="ctl-row">
+        <label>設定車速 <b><span id="setSpeedVal">100</span> km/h</b></label>
+        <input type="range" id="setSpeedRange" aria-label="設定車速" min="30" max="150" step="5" value="100">
+      </div>
+      <div class="ctl-row">
+        <label>車間時間（タイムヘッドウェイ） <b><span id="hwVal">1.8</span> s</b></label>
+        <input type="range" id="hwRange" aria-label="車間時間" min="0.8" max="3.0" step="0.1" value="1.8">
+      </div>
+
+      <div class="ctl-row">
+        <label>ACC 主スイッチ</label>
+        <div class="btns">
+          <button id="accBtn" class="active" aria-pressed="true">ACC ON</button>
+        </div>
+      </div>
+
+      <div class="ctl-row">
+        <label>制御方式</label>
+        <div class="btns" id="modeBtns">
+          <button data-mode="cthg" class="active">CTHG</button>
+          <button data-mode="idm">IDM</button>
+          <button data-mode="pid">PID</button>
+        </div>
+      </div>
+
+      <div class="ctl-row">
+        <label>静止物への対応</label>
+        <div class="btns" id="stBtns">
+          <button data-st="stop" class="active">停止する</button>
+          <button data-st="ignore">無視する（初期型）</button>
+        </div>
+      </div>
+
+      <details class="sens">
+        <summary>車両・道路パラメータ（横加速度上限・カーブ認識距離）</summary>
+        <label>横加速度上限 A<sub>y</sub> <b><span id="alatVal">2.6</span> m/s²</b></label>
+        <input type="range" id="alatRange" aria-label="横加速度上限" min="1.5" max="4" step="0.1" value="2.6">
+        <label>カーブ認識距離（0 = ナビ連動・全長既知） <b><span id="recogVal">無制限</span></b></label>
+        <input type="range" id="recogRange" aria-label="カーブ認識距離" min="0" max="300" step="10" value="0">
+      </details>
+
+      <details class="sens">
+        <summary>センサ劣化シミュレーション（測定周期・ノイズ・濾波・追跡）</summary>
+        <label>測定周期 <b><span id="spVal">連続</span></b></label>
+        <input type="range" id="senPeriod" aria-label="センサ測定周期" min="0" max="3" step="1" value="0">
+        <label>距離ノイズ σ<sub>g</sub> <b><span id="ngVal">0.0</span> m</b></label>
+        <input type="range" id="senNg" aria-label="距離ノイズ標準偏差" min="0" max="2" step="0.1" value="0">
+        <label>相対速度ノイズ σ<sub>Δv</sub> <b><span id="nvVal">0.00</span> m/s</b></label>
+        <input type="range" id="senNv" aria-label="相対速度ノイズ標準偏差" min="0" max="1" step="0.05" value="0">
+        <label>平滑係数 α（小 = 強濾波） <b><span id="alVal">1.00</span></b></label>
+        <input type="range" id="senAlpha" aria-label="センサ平滑係数" min="0.1" max="1" step="0.05" value="1">
+        <label>目標確定時間（カットイン反応遅延） <b><span id="cfVal">0.00</span> s</b></label>
+        <input type="range" id="senConfirm" aria-label="目標確定時間" min="0" max="1.2" step="0.05" value="0">
+        <label>カットアウト後の保持時間 <b><span id="hdVal">0.00</span> s</b></label>
+        <input type="range" id="senHold" aria-label="カットアウト後の保持時間" min="0" max="1.5" step="0.05" value="0">
+      </details>
+
+      <div class="ctl-row">
+        <label>シナリオ</label>
+        <div class="btns" id="scenarioBtns">
+          <button data-scenario="cruise">定速追従</button>
+          <button data-scenario="brake" class="active">先行車が減速</button>
+          <button data-scenario="cutin">カットイン</button>
+          <button data-scenario="stopgo">ストップ＆ゴー</button>
+          <button data-scenario="curve">カーブ走行</button>
+          <button data-scenario="none">先行車なし</button>
+          <button data-scenario="manual">手動（ドラッグ）</button>
+        </div>
+      </div>
+
+      <div class="transport">
+        <button id="pauseBtn">⏸ 一時停止</button>
+        <button id="resetBtn">⟲ リセット</button>
+      </div>
+
+      <div class="hint" id="hintText"></div>
+      <div id="srStatus" class="sr-only" role="status" aria-live="polite"></div>
+      <div class="hint">
+        <kbd>A</kbd> ACC ON/OFF ／ <kbd>Space</kbd> 一時停止 ／ <kbd>R</kbd> リセット<br>
+        ACC ON 時: <kbd>↑</kbd>/<kbd>↓</kbd> 設定車速 ±5 km/h ／ ACC OFF 時: <kbd>↑</kbd>=アクセル・<kbd>↓</kbd>=ブレーキ（押しっぱなし）<br>
+        「手動」シナリオでは道路を<b>クリックで先行車を追加</b>、<b>ドラッグで加減速</b>させて ACC の反応を確かめられます。
+      </div>
+    </div>
+  </aside>
+</main>
+
+<div id="chartsWrap"><div class="card"><canvas id="charts" role="img" aria-label="直近30秒の自車速度、車間距離、自車加速度グラフ"></canvas></div></div>
+
+<footer>
+  <h2>モデル概要</h2>
+  本シミュレーターは実車の ACC を単純化した縦方向（加減速のみ）のモデルです。
+  <ul>
+    <li><b>基本制御（CTHG: 定時間車間制御）</b>：
+      希望車間を <code>g* = s₀ + v·T</code>（停止余裕 s₀=3 m）とし、車間誤差を時定数 τ≈4 s
+      で解消する目標閉塞速度 → 速度比例ループで加減速に変換するカスケード構成です。
+      先行車速度＋車間修正分を目標とするため、量産車のように<b>車間優先</b>で設定車間へ正確に収束します。
+      前方に十分な余裕があるときは設定車速まで自由走行します。</li>
+    <li><b>安全レイヤ</b>：TTC（衝突余裕時間）が 4 s を切ると快適制動（−2.2 m/s²）へ強制。
+      TTC 1.5 s未満、または接近率から求める必要減速度が通常制動能力を超える場合は、
+      緊急制動（−6.5 m/s²）を要求します。市販車の AEB 連携を単純化した挙動イメージです。</li>
+    <li><b>アクチュエータ制約</b>：加速度変化率（ジャーク）を 3 m/s³ に制限し、最大加速 2.2／最大減速 3.6 m/s² にクリップ。「乗り心地」のなめらかさを再現しています。</li>
+    <li><b>センサ</b>：レーダー検知レンジ 150 m・同一車線（横偏差 ±1.5 m）内の最も近い前方車を追従目標に選択。
+      「センサ劣化シミュレーション」を展開すると、測定周期（ゼロ次ホールド）・ガウスノイズ・一次ローパス濾波を付与できます。</li>
+    <li><b>静止車への対応</b>：渋滞追随時は停止保持後、先行車が動き出すと自動で発進します。</li>
+    <li><b>制御方式の切替</b>：<b>CTHG</b>（量産車型・車間優先カスケード）／<b>IDM</b>（交通流力学モデル。
+      設定車速が先行車より速いと速度差分だけ希望車間より後方に置く平衡特性）／<b>PID</b>（車間誤差 PD＋積分）を
+      比較できます。ACC 主スイッチ OFF では <kbd>↑</kbd>/<kbd>↓</kbd> キーによる手動運転になります。</li>
+  </ul>
+  ※ 実車の ACC はメーカーごとにチューニングが異なり、本モデルは挙動の傾向を掴むための教育用簡易モデルです。
+</footer>
+
+<script>
+"use strict";
+/* ============================================================
+   ACC Simulator
+   - Ego control : CTHG / IDM / PID (switchable) + TTC safety layer
+   - Actuator    : accel/decel limits + jerk rate limit
+   - Sensor      : 150 m range, same-lane nearest-ahead selection
+                   + optional period/noise/low-pass degradation model
+   ============================================================ */
+
+/* ---------- config ---------- */
+const CFG = {
+  dt: 0.02,            // physics step [s]
+  AMAX: 2.2,           // actuator accel limit [m/s^2]
+  BMAX: 3.6,           // actuator decel limit [m/s^2]
+  AEMRG: -6.5,         // emergency braking [m/s^2]
+  JERK: 3.0,           // accel slew limit [m/s^3]
+  BCOMF: 2.2,          // comfort deceleration for TTC layer [m/s^2]
+  S0: 3.0,             // standstill gap [m]
+  TAU: 4.0,            // gap-error closure time constant [s]
+  KG: 0.85,            // speed-loop proportional gain [1/s]
+  IDM: { a: 1.4, b: 2.0 },                 // IDM max acc / comfortable dec
+  PID: { kp: 0.06, kd: 0.30, ki: 0.015 },  // spacing PD + integral
+  RANGE: 150,          // radar range [m]
+  LANE_TOL: 1.5,       // same-lane lateral tolerance [m]
+  TTC_COMFORT: 4.0,    // comfort brake trigger [s]
+  TTC_EMERGENCY: 1.5,  // emergency brake trigger [s]
+  ALAT: 2.6,           // lateral acceleration limit for curve speed [m/s^2]
+  CAR_LEN: 4.6,        // vehicle length [m]
+  CAR_W: 1.9,          // vehicle width [m]
+  MERGE_RATE: 1.3,     // lane change lateral speed [m/s]
+  MANUAL_VMAX: 50      // manual-mode speed limiter [m/s] (180 km/h)
+};
+
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+
+/* ---------- state ---------- */
+let ego = { x: 0, v: 20, a: 0 };
+let others = [];                 // lead vehicles
+let params = {                   // km/h, s
+  setSpeed: 100,
+  headway: 1.8,
+  mode: "cthg",                  // "cthg" | "idm" | "pid"
+  stObj: "stop",                 // "stop" | "ignore"(初期型ACC相当)
+  alat: CFG.ALAT,                // 横加速度上限 [m/s^2]
+  recog: 0,                      // カーブ認識距離 [m]（0=無制限/ナビ連動）
+  sens: { period: 0, ng: 0, nv: 0, alpha: 1,   // period 0 = continuous
+          confirm: 0, hold: 0 }                // 目標確定 / カットアウト保持
+};
+let ctrl = { cmd: 0, status: "cruise", gapDes: null, ttc: Infinity, det: null };
+let sc = { t: 0, next: 6, first: true, actor: null };
+let scenarioName = "brake";
+let running = true, collided = false;
+let buffer = [];                 // chart samples
+let sampleTimer = 0;
+let simTime = 0;
+
+// Deterministic PRNG. A reset replays the same sensor-noise sequence.
+let randomSeed = 0x5eed1234;
+let randomState = randomSeed;
+function random01() {
+  randomState ^= randomState << 13;
+  randomState ^= randomState >>> 17;
+  randomState ^= randomState << 5;
+  return (randomState >>> 0) / 0x100000000;
+}
+
+// ACC master switch / manual driving
+let accOn = true;
+const driverKeys = { up: false, down: false };
+
+// sensor pipeline state (zero-order hold + low-pass)
+let sensed = { t: 0, det: null };
+let filt = { g: null, dv: null, target: null };
+
+// PID integrator
+const pidState = { i: 0 };
+
+/* ---------- scenarios ---------- */
+function spawnAhead(dist, v, kind, color) {
+  others.push({
+    x: ego.x + dist, v, a: 0, aCmd: 0,
+    laneOffset: 0, targetOffset: 0,
+    kind, manual: false, brake: false,
+    ph: "go", pt: 3.5,
+    color: color || "#b9c2cc"
+  });
+}
+
+const SCENARIOS = {
+  none: {
+    label: "先行車なし",
+    hint: "設定車速まで自由走行します。",
+    init() { others.length = 0; },
+    update() {}
+  },
+  cruise: {
+    label: "定速追従",
+    hint: "90 km/h の先行車に定着後、一定車間で追従します。",
+    init() { others.length = 0; },
+    update() {
+      const has = others.some(c => !c.manual);
+      if (!has) spawnAhead(170, 90 / 3.6, "cruise");
+      for (const c of others) if (c.kind === "cruise") c.aCmd = 0;
+    }
+  },
+  brake: {
+    label: "先行車が減速",
+    hint: "先行車が周期的に 90→25 km/h へ急減速し、ACC の制動追従を確認できます。",
+    init() { others.length = 0; },
+    update(dt) {
+      if (!others.some(c => !c.manual)) spawnAhead(160, 90 / 3.6, "brake");
+      for (const c of others) if (c.kind === "brake") updBrakeCycle(c, dt);
+    }
+  },
+  cutin: {
+    label: "カットイン",
+    hint: "自車よりやや遅い車が割り込んできます。目標車の切替と制動応答を確認できます。",
+    init() { others.length = 0; sc.t = 0; sc.next = 4; sc.first = true; sc.actor = null; },
+    update(dt) {
+      sc.t += dt;
+      if (sc.t >= sc.next) {
+        sc.next = sc.t + 15;
+        doCutin();
+      }
+    }
+  },
+  stopgo: {
+    label: "ストップ＆ゴー",
+    hint: "先行車が 50 km/h ⇄ 停止を繰り返します。停止保持と自動発進を確認できます。",
+    init() { others.length = 0; },
+    update(dt) {
+      if (!others.some(c => !c.manual)) spawnAhead(150, 50 / 3.6, "stopgo");
+      for (const c of others) if (c.kind === "stopgo") updStopGoCycle(c, dt);
+    }
+  },
+  curve: {
+    label: "カーブ走行",
+    hint: "カーブ手前で横加速度制約から自動減速します。設定車速を上げると効果が顕著です。",
+    init() { others.length = 0; },
+    update() {}
+  },
+  manual: {
+    label: "手動（ドラッグ）",
+    hint: "道路をクリックで先行車を追加、ドラッグで前後に動かせます。",
+    init() { others.length = 0; },
+    update() {}
+  }
+};
+
+function updBrakeCycle(c, dt) {
+  const base = 90 / 3.6, low = 25 / 3.6;
+  switch (c.ph) {
+    case "go":
+      c.aCmd = 0;
+      c.pt -= dt;
+      if (c.pt <= 0) c.ph = "brake";
+      break;
+    case "brake":
+      c.aCmd = -3.5;
+      if (c.v <= low + 0.1) { c.ph = "hold"; c.pt = 3; }
+      break;
+    case "hold":
+      c.aCmd = 0; c.v = low;
+      c.pt -= dt;
+      if (c.pt <= 0) c.ph = "acc";
+      break;
+    case "acc":
+      c.aCmd = 2.0;
+      if (c.v >= base - 0.05) { c.v = base; c.ph = "go"; c.pt = 5; }
+      break;
+  }
+}
+
+function updStopGoCycle(c, dt) {
+  const base = 50 / 3.6;
+  switch (c.ph) {
+    case "go":
+      c.aCmd = 0;
+      c.pt -= dt;
+      if (c.pt <= 0) c.ph = "dec";
+      break;
+    case "dec":
+      c.aCmd = -2.5;
+      if (c.v <= 0.05) { c.v = 0; c.ph = "wait"; c.pt = 4; }
+      break;
+    case "wait":
+      c.aCmd = 0; c.v = 0;
+      c.pt -= dt;
+      if (c.pt <= 0) c.ph = "acc";
+      break;
+    case "acc":
+      c.aCmd = 1.8;
+      if (c.v >= base - 0.05) { c.v = base; c.ph = "go"; c.pt = 3; }
+      break;
+  }
+}
+
+function doCutin() {
+  // 既存の追従目標がいれば退避（車線変更アウト）させる
+  if (sc.actor && others.includes(sc.actor)) {
+    sc.actor.kind = "leave";
+    sc.actor.targetOffset = 2.6;
+  }
+  const v = Math.max(ego.v - 7 / 3.6, 12); // scenario specification: 7 km/h slower
+  const m = {
+    x: ego.x + 42, v, a: 0, aCmd: 0,
+    laneOffset: 2.6, targetOffset: 0,
+    kind: "merge", manual: false, brake: false,
+    ph: "-", pt: 0, color: "#e0b64f"
+  };
+  others.push(m);
+  sc.actor = m;
+}
+
+function setScenario(name) {
+  scenarioName = name;
+  document.querySelectorAll("#scenarioBtns button").forEach(b =>
+    b.classList.toggle("active", b.dataset.scenario === name));
+  reset();
+  updateHint();
+}
+
+/* ---------- road geometry ----------
+   緩和曲線（曲率の線形遷移）と片勾配 e（横勾配比）を含む道路モデル。
+   κ(s), e(s) を台形プロファイルで定義し、姿勢は 2 m 刻みで数値積分する。 */
+const ROAD_DEFS = [   // {len, k0→k1: 曲率[1/m], e0→e1: 片勾配比}
+  { len: 220, k0: 0,          k1: 0,          e0: 0,    e1: 0 },
+  { len: 70,  k0: 0,          k1: -1 / 420,   e0: 0,    e1: 0.05 },  // 緩和区間
+  { len: 140, k0: -1 / 420,   k1: -1 / 420,   e0: 0.05, e1: 0.05 },  // 円弧 R=420
+  { len: 70,  k0: -1 / 420,   k1: 0,          e0: 0.05, e1: 0 },     // 緩和区間
+  { len: 240, k0: 0,          k1: 0,          e0: 0,    e1: 0 },
+  { len: 80,  k0: 0,          k1: 1 / 320,    e0: 0,    e1: 0.06 },  // 緩和区間
+  { len: 130, k0: 1 / 320,    k1: 1 / 320,    e0: 0.06, e1: 0.06 },  // 円弧 R=320
+  { len: 80,  k0: 1 / 320,    k1: 0,          e0: 0.06, e1: 0 },     // 緩和区間
+  { len: 1e9, k0: 0,          k1: 0,          e0: 0,    e1: 0 }
+];
+/* カーブ入口（直線→曲率非ゼロへの遷移点）の正確な位置 */
+const CURVE_ENTRIES = (() => {
+  const out = [];
+  let acc = 0;
+  for (const d of ROAD_DEFS) {
+    if (d.k0 === 0 && d.k1 !== 0) out.push(acc);                       // 直線→曲線
+    else if (d.k0 !== 0 && d.k1 !== 0 &&
+             Math.sign(d.k0) !== Math.sign(d.k1)) out.push(acc);       // 反転（将来用）
+    acc += d.len;
+  }
+  return out;
+})();
+const ROAD_TBL = (() => {
+  const STEP = 2;                                   // サンプリング刻み [m]
+  const CAP  = 3000;                                // テーブル化する上限（以降は直線）
+  // 無限直線（len=1e9）を含めず、有限区間だけテーブル化する
+  const bounds = [];
+  let acc = 0;
+  for (const d of ROAD_DEFS) {
+    if (acc >= CAP || d.len > CAP) break;
+    const len = Math.min(d.len, CAP - acc);
+    bounds.push({ s0: acc, s1: acc + len, d });
+    acc += len;
+  }
+  const total = acc;                                // ≒1030 m（以降は直線として扱う）
+  const N = Math.ceil(total / STEP);
+  const th = new Float64Array(N + 1);
+  const x  = new Float64Array(N + 1);
+  const y  = new Float64Array(N + 1);
+  const kk = new Float64Array(N + 1);
+  const ee = new Float64Array(N + 1);
+  for (let i = 0; i <= N; i++) {
+    const s = i * STEP;
+    let dd = bounds[bounds.length - 1].d;
+    let segAcc = bounds[bounds.length - 1].s0;
+    for (const b of bounds) {
+      if (s >= b.s0 && s < b.s1) { dd = b.d; segAcc = b.s0; break; }
+    }
+    const fr = clamp((s - segAcc) / dd.len, 0, 1);
+    const k = dd.k0 + (dd.k1 - dd.k0) * fr;
+    const e = dd.e0 + (dd.e1 - dd.e0) * fr;
+    kk[i] = k; ee[i] = e;
+    if (i === 0) { th[0] = 0; x[0] = 0; y[0] = 0; continue; }
+    const kmid = (kk[i - 1] + k) / 2;
+    th[i] = th[i - 1] + kmid * STEP;
+    x[i] = x[i - 1] + Math.cos(th[i - 1] + kmid * STEP / 2) * STEP;
+    y[i] = y[i - 1] + Math.sin(th[i - 1] + kmid * STEP / 2) * STEP;
+  }
+  return { STEP, N, total, th, x, y, k: kk, e: ee };
+})();
+function kappaAt(s) {
+  const t = ROAD_TBL;
+  if (s < 0 || s >= t.total) return 0;
+  const fi = s / t.STEP, i = Math.floor(fi), j = Math.min(i + 1, t.N);
+  return t.k[i] + (t.k[j] - t.k[i]) * (fi - i);
+}
+function bankAt(s) {
+  const t = ROAD_TBL;
+  if (s < 0 || s >= t.total) return 0;
+  const fi = s / t.STEP, i = Math.floor(fi), j = Math.min(i + 1, t.N);
+  return t.e[i] + (t.e[j] - t.e[i]) * (fi - i);
+}
+/* 片勾配を織り込んだ曲線限界速度: v² ≤ R·(A_lat + g·e) */
+function roadLimitAt(s) {
+  const k = Math.abs(kappaAt(s));
+  if (k < 1e-6) return Infinity;
+  const R = 1 / k, g = 9.81;
+  const alat = params.alat ?? CFG.ALAT;
+  return Math.sqrt(R * (alat + g * bankAt(s)));
+}
+/* 弧長 s・横向きオフセット d（+右）→ ワールド座標と接線方位 */
+function roadPose(s, d = 0) {
+  const t = ROAD_TBL, fi = clamp(s / t.STEP, 0, t.N);
+  const i = Math.floor(fi), fr = fi - i;
+  const j = Math.min(i + 1, t.N);
+  const th = t.th[i] + (t.th[j] - t.th[i]) * fr;
+  const extra = Math.max(0, s - t.total);
+  const wx = t.x[i] + (t.x[j] - t.x[i]) * fr + Math.cos(th) * extra;
+  const wy = t.y[i] + (t.y[j] - t.y[i]) * fr + Math.sin(th) * extra;
+  return { th, x: wx - Math.sin(th) * d, y: wy + Math.cos(th) * d };
+}
+
+/* ---------- perception: tracking + degradation model ---------- */
+/* センサ劣化モデル: 測定周期（ZOH）＋ガウスノイズ＋一次ローパス */
+function gauss() {
+  let u = 0, v2 = 0;
+  while (!u) u = random01();
+  while (!v2) v2 = random01();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v2);
+}
+
+/* 目標トラッキング: 候補を confirm 秒観測してから目標確定。
+   目標が車線外に出ても hold 秒はキープ（カットアウト猶予）。 */
+const trk = { target: null, hold: 0 };
+
+function updateTracker(dt) {
+  const conf = params.sens.confirm || 0, hmax = params.sens.hold || 0;
+
+  // 車線内滞在時間の更新
+  for (const c of others) {
+    const gap = c.x - ego.x - CFG.CAR_LEN;
+    const inLane = c.x > ego.x && gap < CFG.RANGE
+                && Math.abs(c.laneOffset) < CFG.LANE_TOL;
+    c.__inLaneT = inLane ? (c.__inLaneT || 0) + dt : 0;
+  }
+
+  // 現目標のホールド管理。車線外へ出た後も hmax 秒だけ維持する。
+  if (trk.target) {
+    const valid = others.includes(trk.target) && trk.target.x > ego.x;
+    const inLane = valid && Math.abs(trk.target.laneOffset) < CFG.LANE_TOL;
+    if (inLane) trk.hold = hmax;
+    else trk.hold = Math.max(0, trk.hold - dt);
+    if (!valid || (!inLane && trk.hold <= 0)) trk.target = null;
+  } else {
+    trk.hold = 0;
+  }
+
+  // 候補収集: 確定済み＋ホールド中の現目標。
+  const cand = [];
+  for (const c of others) {
+    const gap = c.x - ego.x - CFG.CAR_LEN;
+    const confirmed = (c.__inLaneT || 0) >= conf;
+    const held = c === trk.target && trk.hold > 0;
+    const inLane = Math.abs(c.laneOffset) < CFG.LANE_TOL + 0.001;
+    // 初期型の静止物無視は制御器で加速を続けるのではなく、知覚段で未取得にする。
+    const newStationary = c !== trk.target && c.v < 0.25
+      && (params.stObj || "stop") === "ignore";
+    if ((held || (confirmed && inLane && !newStationary))
+        && gap > -CFG.CAR_LEN && gap < CFG.RANGE) {
+      cand.push({ c, gap });
+    }
+  }
+
+  // 最近傍を採用
+  let pick = null;
+  for (const o of cand) if (!pick || o.gap < pick.gap) pick = o;
+  if (pick) {
+    if (trk.target !== pick.c) {
+      pick.c.__acqV = pick.c.v;  // 取得時速度
+      trk.hold = hmax;
+    }
+    trk.target = pick.c;
+  } else {
+    trk.target = null;
+  }
+}
+
+function trackedMeasurement() {
+  const c = trk.target;
+  if (!c) return null;
+  return { car: c, gap: c.x - ego.x - CFG.CAR_LEN, dv: ego.v - c.v };
+}
+
+function senseOnce() {
+  const p = params.sens, d = trackedMeasurement();
+  if (!d) { sensed.det = null; filt.g = filt.dv = null; filt.target = null; return; }
+  if (filt.target !== d.car) {
+    filt.g = filt.dv = null;
+    filt.target = d.car;
+  }
+  let g  = d.gap + (p.ng > 0 ? gauss() * p.ng : 0);
+  let dv = d.dv + (p.nv > 0 ? gauss() * p.nv : 0);
+  g = Math.max(g, 0.3);
+  if (filt.g == null || p.alpha >= 0.999) { filt.g = g; filt.dv = dv; }
+  else { filt.g += p.alpha * (g - filt.g); filt.dv += p.alpha * (dv - filt.dv); }
+  sensed.det = { car: d.car, gap: filt.g, dv: filt.dv };
+}
+function applySensModel(dt) {
+  updateTracker(dt);
+  const p = params.sens;
+  if (p.period === 0) { senseOnce(); return; }        // continuous
+  sensed.t += dt;
+  if (sensed.t < p.period) return;                    // hold previous
+  sensed.t %= p.period;
+  senseOnce();
+}
+
+/* ---------- ACC controller (multi-mode + common safety layer) ---------- */
+function controller(det, dt) {
+  const v = Math.max(ego.v, 0);
+  const v0 = params.setSpeed / 3.6;
+  const mode = params.mode;
+
+  let cmd;
+  let status = "cruise";
+  let gapDes = null, ttc = Infinity;
+  let g = null, dv = null;
+
+  if (!det) {
+    // 自由走行
+    cmd = mode === "idm"
+      ? CFG.IDM.a * (1 - Math.pow(v / v0, 4))
+      : clamp(CFG.KG * (v0 - v), -CFG.BMAX, CFG.AMAX);
+  } else {
+    g  = det.gap;
+    dv = det.dv;                         // >0 で接近中（知覚値のみを使用）
+    const vLead = Math.max(0, v - dv);   // 推定先行車速度
+    gapDes = CFG.S0 + v * params.headway;
+    status = "follow";
+
+    if (mode === "cthg") {
+      // 車間ループ: 誤差を TAU 秒で解消する閉塞レート → 目標速度へ変換
+      const closeRate = clamp((g - gapDes) / CFG.TAU, -2.5, 10);
+      const vDes = Math.min(v0, vLead + closeRate);
+      cmd = clamp(CFG.KG * (vDes - v), -CFG.BMAX, CFG.AMAX);
+    } else if (mode === "idm") {
+      const sStar = CFG.S0 + Math.max(0,
+        v * params.headway + (v * dv) / (2 * Math.sqrt(CFG.IDM.a * CFG.IDM.b)));
+      cmd = CFG.IDM.a * (1 - Math.pow(v / v0, 4)
+                          - Math.pow(sStar / Math.max(g, 0.5), 2));
+    } else { // pid: 車間誤差 PD + 積分（アンチワインドアップ）
+      pidState.i = clamp(pidState.i + errInt(g, gapDes, dt), -15, 15);
+      cmd = CFG.PID.kp * (g - gapDes) - CFG.PID.kd * dv + CFG.PID.ki * pidState.i;
+      if (v > v0) cmd = Math.min(cmd, (v0 - v) * CFG.PID.kp * 4);   // 車速上限
+    }
+
+    ttc = dv > 0.05 ? g / dv : Infinity;
+  }
+
+  // ---- カーブ予見減速（横加速度制約＋片勾配＋認識距離）----
+  // 限界速度は v_lim = sqrt(R·(A_lat + g·e))。計画減速は実能力の約7割。
+  // ジャーク立ち上がり遅れ分（t_ramp × v）だけ評価距離を前倒しして補償する
+  let curveCap = false;
+  if (accOn && v > 1) {
+    const BONSET = 1.2;   // 早期仕込み減速 [m/s^2]（ナビ連動型のなめらかな発火）
+    // 遅れ補償距離: 現在加速度から減速側への残り立上げ幅に応じて縮む
+    const aSpan = Math.max(ego.a + CFG.BCOMF, 0);
+    const dComp = ego.v * (aSpan / CFG.JERK);
+    const recog = params.recog > 0 ? params.recog : Infinity;
+    const scanEnd = Math.min(ego.x + (v * v) / (2 * BONSET) + 40 + dComp,
+                             ego.x + recog);
+    let vcap = Infinity, bindDist = 0;
+    for (let s = ego.x; s <= scanEnd; s += 10) {
+      const lim = roadLimitAt(s);                   // 片勾配込みの限界速度
+      if (!isFinite(lim)) continue;
+      const dist = Math.max(s - ego.x - dComp, 0);  // 遅れ分を差し引いた有効距離
+      const allowed = Math.sqrt(lim * lim + 2 * BONSET * dist);
+      if (allowed < vcap) { vcap = allowed; bindDist = dist; }
+    }
+    if (v > vcap) {
+      const need = (v * v - vcap * vcap) / (2 * Math.max(bindDist, 0.15));
+      // カーブ予見減速の権限は快適減速まで（それ以上は早期仕込みで回避する）
+      cmd = Math.min(cmd, -clamp(need, 0.12, CFG.BCOMF));
+      curveCap = true;
+    }
+    // 曲線内: 横加速度の超過分を直接解消（a_y = κv² − g·e ≤ A_lat）
+    // ※権限も同様に快適減速まで
+    const kHere = kappaAt(ego.x);
+    if (Math.abs(kHere) > 1e-6) {
+      const ayHere = Math.abs(kHere) * v * v - 9.81 * bankAt(ego.x);
+      if (ayHere > params.alat) {
+        cmd = Math.min(cmd, -clamp((ayHere - params.alat) * 2.5, 0, CFG.BCOMF));
+        curveCap = true;
+      }
+    }
+  }
+
+  // ---- 共通安全レイヤ ----
+  if (det) {
+    if (ttc < CFG.TTC_COMFORT) { cmd = Math.min(cmd, -CFG.BCOMF); status = "brake"; }
+    const brakingRoom = Math.max(g - CFG.S0, 0.1);
+    const requiredDecel = dv > 0 ? (dv * dv) / (2 * brakingRoom) : 0;
+    if ((ttc < CFG.TTC_EMERGENCY || requiredDecel > CFG.BMAX)
+        && dv > 0.05) {
+      cmd = CFG.AEMRG;
+      status = "emergency";
+    }
+    if (g < CFG.S0 * 0.8 && dv > -0.5) { cmd = CFG.AEMRG; status = "emergency"; }
+    // 静止物ポリシー: 「停止する」または「取得時に動いていた」対象のみ停止保持
+    const acquiredMoving = (det.car.__acqV ?? det.car.v) > 0.25;
+    if (det.car.v < 0.2 && ((params.stObj || "stop") === "stop" || acquiredMoving)) {
+      // 静止物体へは加速しない。近距離では目標速度ゼロで素早く停め込み、
+      // 遠距離では快適減速で早めに停止してから近距離方式へ引き継ぐ
+      const room = Math.max(g - CFG.S0, 0);
+      if (room > 25) {
+        const need = (v * v) / (2 * room);
+        cmd = Math.min(cmd, -clamp(need, 0.15, CFG.BCOMF));
+      } else {
+        const vDes = v < 1.2 ? -0.15 : 0;
+        cmd = Math.min(cmd, clamp(CFG.KG * (vDes - v), -CFG.BCOMF, CFG.AMAX));
+      }
+      if (v < 1.2) cmd = Math.min(cmd, -0.35);   // 停め込み
+    }
+  }
+
+  if (curveCap && status === "cruise") status = "curve";
+
+  return { cmd: clamp(cmd, CFG.AEMRG, CFG.AMAX), status, gapDes, ttc, det, curveCap };
+}
+function errInt(g, gapDes, dt) {
+  return (g - gapDes) * dt;
+}
+
+/* ---------- dynamics ---------- */
+function stepEgo(dt) {
+  // 緊急制動と事前計画済みのカーブ減速は応答を優先（ジャーク緩和）
+  const fast = ctrl.cmd < -4.2 || (ctrl.curveCap && ctrl.cmd < -2.5);
+  const slew = fast ? 8 : CFG.JERK;
+  ego.a += clamp(ctrl.cmd - ego.a, -slew * dt, slew * dt);
+  ego.a = clamp(ego.a, CFG.AEMRG, CFG.AMAX);
+  ego.v = Math.max(0, ego.v + ego.a * dt);
+  if (ego.v <= 0 && ego.a < 0) ego.a = 0;
+  ego.theta = (ego.theta || 0) + kappaAt(ego.x) * ego.v * dt;
+  ego.x += ego.v * dt;                            // x = 走行距離（弧長）
+}
+
+function stepOthers(dt) {
+  for (const c of others) {
+    if (!(c.manual || (drag && drag.car === c))) {
+      const slew = 2.5;
+      c.a += clamp(c.aCmd - c.a, -slew * dt, slew * dt);
+      c.a = clamp(c.a, -5, 2.5);
+      c.v = Math.max(0, c.v + c.a * dt);
+      if (c.v <= 0 && c.a < 0) c.a = 0;
+      c.brake = c.a < -0.4;
+    } else {
+      c.brake = false;
+    }
+    c.laneOffset += clamp(c.targetOffset - c.laneOffset,
+                          -CFG.MERGE_RATE * dt, CFG.MERGE_RATE * dt);
+    c.x += c.v * dt;
+  }
+
+  // 掃除：後方へ去った車・車線変更で退避した車
+  for (let i = others.length - 1; i >= 0; i--) {
+    const c = others[i];
+    const goneBehind = c.x < ego.x - 60;
+    const mergedOut = c.kind === "leave" && c.laneOffset > 2.4 && c.x < ego.x + CFG.CAR_LEN;
+    if ((goneBehind || mergedOut) && !(drag && drag.car === c)) {
+      others.splice(i, 1);
+      if (sc.actor === c) sc.actor = null;
+    }
+  }
+}
+
+/* ---------- physics tick ---------- */
+function physics(dt) {
+  if (!Number.isFinite(dt) || dt <= 0 || dt > 0.1) {
+    throw new RangeError(`physics dt must be in (0, 0.1], got ${dt}`);
+  }
+  simTime += dt;
+  SCENARIOS[scenarioName].update(dt);
+
+  applySensModel(dt);
+  ctrl.det = sensed.det;
+
+  if (accOn) {
+    const res = controller(ctrl.det, dt);
+    ctrl.cmd = res.cmd; ctrl.status = res.status;
+    ctrl.gapDes = res.gapDes; ctrl.ttc = res.ttc;
+  } else {
+    // 手動運転: キー入力がそのまま加減速指令になる
+    let aCmd = 0;
+    if (driverKeys.up) {
+      const taper = clamp((CFG.MANUAL_VMAX - ego.v) / 8, 0, 1);
+      aCmd = CFG.AMAX * taper;
+    }
+    else if (driverKeys.down) aCmd = -4.5;
+    ctrl.cmd = aCmd; ctrl.status = "off"; ctrl.gapDes = null;
+    ctrl.ttc = ctrl.det && ctrl.det.dv > 0.05 ? ctrl.det.gap / ctrl.det.dv : Infinity;
+  }
+
+  const prevEgoX = ego.x;
+  const prevOtherX = new Map(others.map(c => [c, c.x]));
+  stepEgo(dt);
+  stepOthers(dt);
+
+  // 車体矩形の重なり＋1 step中のすり抜けを判定する。
+  // 知覚用のLANE_TOLは衝突形状に流用しない。
+  for (const c of others) {
+    const rel = c.x - ego.x;
+    const prevRel = (prevOtherX.get(c) ?? c.x) - prevEgoX;
+    const longitudinalOverlap = Math.abs(rel) <= CFG.CAR_LEN
+      || (prevRel > CFG.CAR_LEN && rel < -CFG.CAR_LEN)
+      || (prevRel < -CFG.CAR_LEN && rel > CFG.CAR_LEN);
+    const lateralOverlap = Math.abs(c.laneOffset) < CFG.CAR_W;
+    if (longitudinalOverlap && lateralOverlap) {
+      collided = true; running = false;
+      updatePauseBtn();
+      break;
+    }
+  }
+
+  // サンプリング（チャート用）
+  sampleTimer += dt;
+  if (sampleTimer >= 0.1) {
+    sampleTimer = 0;
+    buffer.push({
+      t: simTime,
+      vEgo: ego.v,
+      aEgo: ego.a,
+      vLead: ctrl.det ? ctrl.det.car.v : NaN,
+      gap: ctrl.det ? ctrl.det.gap : NaN,
+      gapDes: ctrl.gapDes,
+      status: ctrl.status
+    });
+    const cutoff = buffer.length ? buffer[buffer.length - 1].t - 32 : 0;
+    while (buffer.length && buffer[0].t < cutoff) buffer.shift();
+  }
+}
+
+/* ---------- reset ---------- */
+function reset() {
+  ego = { x: 0, v: 20, a: 0, theta: 0 };
+  others = [];
+  sc = { t: 0, next: 4, first: true, actor: null };
+  ctrl = { cmd: 0, status: "cruise", gapDes: null, ttc: Infinity, det: null };
+  buffer = [];
+  sampleTimer = 0;
+  simTime = 0;
+  randomState = randomSeed;
+  accumulator = 0;
+  collided = false;
+  running = true;
+  drag = null;
+  sensed = { t: params.sens.period, det: null };   // 最初のサンプルを即時取得
+  filt = { g: null, dv: null, target: null };
+  pidState.i = 0;
+  trk.target = null; trk.hold = 0;
+  SCENARIOS[scenarioName].init();
+  updatePauseBtn();
+}
+
+/* ---------- public setters (UI / test harness) ---------- */
+function setControlMode(m) {
+  if (!["cthg", "idm", "pid"].includes(m)) return;
+  params.mode = m;
+  pidState.i = 0;
+  document.querySelectorAll("#modeBtns button").forEach(b => {
+    const selected = b.dataset.mode === m;
+    b.classList.toggle("active", selected);
+    b.setAttribute("aria-pressed", String(selected));
+  });
+  updateHint();
+}
+function setSensorCfg(cfg) {
+  if ("period" in cfg) params.sens.period = clamp(Number(cfg.period), 0, 1);
+  if ("ng" in cfg) params.sens.ng = clamp(Number(cfg.ng), 0, 20);
+  if ("nv" in cfg) params.sens.nv = clamp(Number(cfg.nv), 0, 10);
+  if ("alpha" in cfg) params.sens.alpha = clamp(Number(cfg.alpha), 0.01, 1);
+  if ("confirm" in cfg) params.sens.confirm = clamp(Number(cfg.confirm), 0, 5);
+  if ("hold" in cfg) params.sens.hold = clamp(Number(cfg.hold), 0, 5);
+}
+function setRandomSeed(seed) {
+  if (!Number.isInteger(seed)) throw new TypeError("seed must be an integer");
+  randomSeed = seed >>> 0;
+  randomState = randomSeed || 1;
+}
+function setRoadParams(cfg) {
+  if ("alat" in cfg) params.alat = clamp(Number(cfg.alat), 0.5, 8);
+  if ("recog" in cfg) params.recog = clamp(Number(cfg.recog), 0, 2000);
+}
+function setStationaryPolicy(m) {
+  if (!["stop", "ignore"].includes(m)) return;
+  params.stObj = m;
+  document.querySelectorAll("#stBtns button").forEach(b => {
+    const selected = b.dataset.st === m;
+    b.classList.toggle("active", selected);
+    b.setAttribute("aria-pressed", String(selected));
+  });
+  updateHint();
+}
+function setACC(on) {
+  accOn = !!on;
+  updateAccBtn();
+  updateHint();
+}
+function setDriverKey(k, val) {
+  if (k in driverKeys) driverKeys[k] = !!val;
+}
+function updateAccBtn() {
+  const b = $("accBtn");
+  if (!b) return;
+  b.textContent = accOn ? "ACC ON" : "ACC OFF";
+  b.classList.toggle("active", accOn);
+  b.setAttribute("aria-pressed", String(accOn));
+}
+
+/* ================= rendering ================= */
+const roadCv = document.getElementById("road");
+const rctx = roadCv.getContext("2d");
+const chartCv = document.getElementById("charts");
+const cctx = chartCv.getContext("2d");
+
+let SCALE = 4.2;               // px per meter
+let view = { w: 0, h: 0 };
+let chartView = { w: 800, h: 300 };
+
+function resizeCanvas(cv, ctx) {
+  const dpr = window.devicePixelRatio || 1;
+  const r = cv.getBoundingClientRect();
+  cv.width = Math.round(r.width * dpr);
+  cv.height = Math.round(r.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { w: r.width, h: r.height };
+}
+
+window.addEventListener("resize", () => {
+  view = resizeCanvas(roadCv, rctx);
+  chartView = resizeCanvas(chartCv, cctx);
+});
+
+function rr(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function panel(x, y, w, h) {
+  rctx.fillStyle = "rgba(10,14,19,0.82)";
+  rctx.strokeStyle = "rgba(255,255,255,0.09)";
+  rr(rctx, x, y, w, h, 10);
+  rctx.fill(); rctx.stroke();
+}
+
+const STATUS_JP = {
+  cruise:    ["定速巡航", "#4aa3ff"],
+  follow:    ["車間追従", "#3ddc84"],
+  brake:     ["減速制御", "#ffb454"],
+  emergency: ["緊急制動", "#ff5252"],
+  off:       ["ACC OFF 手動", "#7d8896"],
+  curve:     ["カーブ減速", "#b48ead"]
+};
+
+let viewXf = { ex: 0, ey: 0, c: 1, s: 0 };   // カメラ（自車のワールド位置と方位）
+
+function w2s(wx, wy) {
+  const dx = wx - viewXf.ex, dy = wy - viewXf.ey;
+  return [
+    view.w * 0.30 + (dx * viewXf.c + dy * viewXf.s) * SCALE,
+    view.h * 0.52 + (-dx * viewXf.s + dy * viewXf.c) * SCALE
+  ];
+}
+function s2w(px, py) {
+  const rx = (px - view.w * 0.30) / SCALE;
+  const ry = (py - view.h * 0.52) / SCALE;
+  return {
+    wx: viewXf.ex + rx * viewXf.c - ry * viewXf.s,
+    wy: viewXf.ey + rx * viewXf.s + ry * viewXf.c
+  };
+}
+
+function drawRoad() {
+  const W = view.w, H = view.h;
+  const S = SCALE;
+  const ep = roadPose(ego.x, 0);
+  viewXf = { ex: ep.x, ey: ep.y, c: Math.cos(ep.th), s: Math.sin(ep.th) };
+  const det = ctrl.det;
+
+  // 背景（路肩）
+  rctx.fillStyle = "#171c22";
+  rctx.fillRect(0, 0, W, H);
+
+  // 路面（曲率に沿ったポリゴン）
+  const sBack = 45, sAhead = W / S;
+  const sA = ego.x - sBack, sB = ego.x + sAhead;
+  const stepM = 5;
+  rctx.beginPath();
+  for (let s = sA; s <= sB; s += stepM) {
+    const p = roadPose(s, -2.2);
+    const [px, py] = w2s(p.x, p.y);
+    s <= sA + 1e-9 ? rctx.moveTo(px, py) : rctx.lineTo(px, py);
+  }
+  for (let s = sB; s >= sA; s -= stepM) {
+    const p = roadPose(s, 2.2);
+    const [px, py] = w2s(p.x, p.y);
+    rctx.lineTo(px, py);
+  }
+  rctx.closePath();
+  rctx.fillStyle = "#262b31";
+  rctx.fill();
+  // 端の白線
+  rctx.strokeStyle = "rgba(255,255,255,0.55)"; rctx.lineWidth = 2;
+  for (const dOff of [-2.05, 2.05]) {
+    rctx.beginPath();
+    for (let s = sA; s <= sB; s += stepM) {
+      const p = roadPose(s, dOff);
+      const [px, py] = w2s(p.x, p.y);
+      s <= sA + 1e-9 ? rctx.moveTo(px, py) : rctx.lineTo(px, py);
+    }
+    rctx.stroke();
+  }
+  // 中央破線
+  rctx.strokeStyle = "rgba(255,255,255,0.18)"; rctx.lineWidth = 2;
+  for (let sm = Math.floor(sA / 12) * 12; sm < sB; sm += 12) {
+    rctx.beginPath();
+    for (let s = sm, f = true; s <= sm + 5; s += 2.5) {
+      const p = roadPose(s, 0);
+      const [px, py] = w2s(p.x, p.y);
+      f ? (rctx.moveTo(px, py), f = false) : rctx.lineTo(px, py);
+    }
+    rctx.stroke();
+  }
+
+  // レーダー波及帯（車線に沿う帯）
+  const frontS = ego.x + CFG.CAR_LEN;
+  const bandEndS = Math.min(det ? det.car.x : frontS + CFG.RANGE, frontS + CFG.RANGE);
+  if (bandEndS > frontS) {
+    rctx.beginPath();
+    for (let s = frontS; s <= bandEndS; s += 6) {
+      const p = roadPose(s, -1.6);
+      const [px, py] = w2s(p.x, p.y);
+      s <= frontS + 1e-9 ? rctx.moveTo(px, py) : rctx.lineTo(px, py);
+    }
+    for (let s = bandEndS; s >= frontS; s -= 6) {
+      const p = roadPose(s, 1.6);
+      const [px, py] = w2s(p.x, p.y);
+      rctx.lineTo(px, py);
+    }
+    rctx.closePath();
+    rctx.fillStyle = "rgba(53,196,220,0.06)";
+    rctx.fill();
+    const scanS = frontS + ((performance.now() / 1000 * 60) % Math.max(bandEndS - frontS, 1));
+    const sp = roadPose(scanS, 0);
+    const [spx, spy] = w2s(sp.x, sp.y);
+    rctx.fillStyle = "rgba(53,196,220,0.35)";
+    rctx.beginPath(); rctx.arc(spx, spy, 3, 0, 7); rctx.fill();
+  }
+
+  // カーブ予告標識（手前 150 m 以内で表示。入口は正確な位置を使用）
+  {
+    const nextEntry = CURVE_ENTRIES.find(s0 => s0 > ego.x + 8);
+    if (nextEntry !== undefined && nextEntry - ego.x < 150) {
+      // 入口は κ=0 のため限界速度 ∞。曲線区間全体の最小値を表示値にする
+      let lim = Infinity;
+      for (let s = nextEntry; s <= nextEntry + 300; s += 10) {
+        const l = roadLimitAt(s);
+        if (isFinite(l)) lim = Math.min(lim, l);
+      }
+      const p = roadPose(Math.max(nextEntry - 45, ego.x + 8), -3.6);
+      const [px, py] = w2s(p.x, p.y);
+      rctx.save(); rctx.translate(px, py - 8); rctx.rotate(Math.PI / 4);
+      rctx.fillStyle = "#ffd23e"; rr(rctx, -10, -10, 20, 20, 3); rctx.fill();
+      rctx.strokeStyle = "#3a3325"; rctx.lineWidth = 1.5;
+      rr(rctx, -10, -10, 20, 20, 3); rctx.stroke();
+      rctx.restore();
+      if (isFinite(lim)) {
+        rctx.fillStyle = "#ffd23e";
+        rctx.textAlign = "center"; rctx.textBaseline = "top";
+        rctx.font = "600 10px ui-monospace,monospace";
+        rctx.fillText(`${Math.round(lim * 3.6 / 5) * 5}`, px, py + 6);
+      }
+    }
+  }
+
+  // 車両描画
+  for (const c of others) {
+    drawCar(roadPose(c.x, c.laneOffset), c.color, c.brake, false, ep.th);
+  }
+  drawCar(ep, "#39c6de",
+    ctrl.status === "brake" || ctrl.status === "emergency", true, ep.th);
+
+  // ターゲット括弧＋車間ラベル
+  if (det) {
+    drawBracket(roadPose(det.car.x, det.car.laneOffset), ep.th);
+    const sMid = ((ego.x + CFG.CAR_LEN) + det.car.x) / 2;
+    const lp = roadPose(sMid, det.car.laneOffset - 2.7);
+    const [lx, ly] = w2s(lp.x, lp.y);
+    const thw = ego.v > 1 ? det.gap / ego.v : NaN;
+    const txt = `${det.gap.toFixed(0)} m${isFinite(thw) ? " · " + thw.toFixed(1) + " s" : ""}`;
+    rctx.font = "11px ui-monospace,monospace";
+    const tw = rctx.measureText(txt).width + 14;
+    panel(lx - tw / 2, ly - 10, tw, 20);
+    rctx.fillStyle = "#9fe8f5";
+    rctx.textAlign = "center"; rctx.textBaseline = "middle";
+    rctx.fillText(txt, lx, ly);
+  }
+
+  // 設定車速バッジ（自車左肩）
+  {
+    const bp = roadPose(ego.x, -2.9);
+    const [bx, by] = w2s(bp.x, bp.y);
+    drawSetBadge(bx, by);
+  }
+
+  // --- HUD 左上：車速 ---
+  panel(12, 12, 168, 96);
+  rctx.textAlign = "left"; rctx.textBaseline = "alphabetic";
+  rctx.fillStyle = "var(--dim)"; rctx.fillStyle = "#8b98a8";
+  rctx.font = "10.5px sans-serif";
+  rctx.fillText("車速", 26, 32);
+  rctx.fillStyle = "#eaf6fb";
+  rctx.font = "600 38px ui-monospace,SFMono-Regular,monospace";
+  const spdTxt = String(Math.round(ego.v * 3.6));
+  rctx.fillText(spdTxt, 24, 70);
+  const spdW = rctx.measureText(spdTxt).width;
+  rctx.font = "11px sans-serif"; rctx.fillStyle = "#8b98a8";
+  rctx.fillText("km/h", 24 + spdW + 7, 70);
+  rctx.fillText(`設定 ${params.setSpeed} km/h`, 26, 92);
+
+  // --- HUD 右上：ステータス ---
+  const st = collided ? ["衝突", "#ff5252"] : STATUS_JP[ctrl.status];
+  const stTxt = st[0], stCol = st[1];
+  rctx.font = "600 13px sans-serif";
+  const chw = rctx.measureText(stTxt).width + 34;
+  const chx = W - chw - 14;
+  rctx.fillStyle = collided ? "rgba(255,82,82,.18)" : hexA(stCol, 0.14);
+  rr(rctx, chx, 14, chw, 28, 14); rctx.fill();
+  rctx.strokeStyle = stCol; rctx.lineWidth = 1.2;
+  rr(rctx, chx, 14, chw, 28, 14); rctx.stroke();
+  if (ctrl.status === "emergency") {
+    rctx.globalAlpha = 0.5 + 0.5 * Math.sin(performance.now() / 90);
+  }
+  rctx.fillStyle = stCol; rctx.textAlign = "center"; rctx.textBaseline = "middle";
+  rctx.beginPath(); rctx.arc(chx + 16, 28, 4, 0, 7); rctx.fill();
+  rctx.fillText(stTxt, chx + 16 + (chw - 26) / 2 + 4, 29);
+  rctx.globalAlpha = 1;
+
+  // --- HUD 右上：計測値（横G・片勾配を含む） ---
+  const kHereHud = Math.abs(kappaAt(ego.x));
+  const eHereHud = bankAt(ego.x);
+  const ayNow = kHereHud * ego.v * ego.v - 9.81 * eHereHud;   // 片勾配込みの実質横加速度
+  const latG = ayNow / 9.81;
+  const overG = ayNow > params.alat + 0.2;                    // 上限超過で警告色
+  panel(W - 190, 50, 176, 148);
+  rctx.textAlign = "left"; rctx.textBaseline = "alphabetic";
+  rctx.font = "11px ui-monospace,monospace";
+  const rows = [
+    ["車間距離", det ? det.gap.toFixed(1) + " m" : "—"],
+    ["目標車間 ", ctrl.gapDes != null ? ctrl.gapDes.toFixed(1) + " m" : "—"],
+    ["THW", det && ego.v > 1 ? (det.gap / ego.v).toFixed(2) + " s" : "—"],
+    ["TTC", det && isFinite(ctrl.ttc) ? ctrl.ttc.toFixed(1) + " s" : "—"],
+    ["横G", latG.toFixed(2) + " G", overG ? "#ff8a80" : "#9fe8f5"],
+    ["片勾配", Math.abs(eHereHud) > 1e-6
+        ? (eHereHud * 100).toFixed(1) + " %" : "—"]
+  ];
+  rows.forEach((r2, i) => {
+    const yy = 74 + i * 20;
+    rctx.fillStyle = "#8b98a8"; rctx.fillText(r2[0], W - 178, yy);
+    rctx.fillStyle = r2[2] || "#dcebf2";
+    rctx.textAlign = "right";
+    rctx.fillText(r2[1], W - 26, yy);
+    rctx.textAlign = "left";
+  });
+
+  // 衝突オーバーレイ
+  if (collided) {
+    rctx.fillStyle = "rgba(120,10,10,0.35)";
+    rctx.fillRect(0, 0, W, H);
+    rctx.fillStyle = "#ffd7d7";
+    rctx.font = "700 30px sans-serif";
+    rctx.textAlign = "center";
+    rctx.fillText("COLLISION", W / 2, H / 2 - 8);
+    rctx.font = "13px sans-serif";
+    rctx.fillText("「リセット」でやり直してください", W / 2, H / 2 + 20);
+  }
+
+  // 一時表示
+  if (!running && !collided) {
+    rctx.fillStyle = "rgba(255,255,255,0.75)";
+    rctx.font = "600 15px sans-serif"; rctx.textAlign = "center";
+    rctx.fillText("⏸ PAUSED", W / 2, 26);
+  }
+}
+
+function hexA(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`;
+}
+
+function drawCar(p, color, braking, isEgo, camTh) {
+  const L = CFG.CAR_LEN * SCALE, W2 = CFG.CAR_W * SCALE;
+  const [px, py] = w2s(p.x, p.y);
+  rctx.save();
+  rctx.translate(px, py);
+  rctx.rotate(p.th - camTh);
+  const x = -L / 2, y = -W2 / 2;
+  // 影
+  rctx.fillStyle = "rgba(0,0,0,0.4)";
+  rr(rctx, x + 2, y + 3, L, W2, 7); rctx.fill();
+  // 車体
+  const g = rctx.createLinearGradient(0, y, 0, y + W2);
+  g.addColorStop(0, shade(color, 1.25)); g.addColorStop(1, shade(color, 0.75));
+  rctx.fillStyle = g;
+  rr(rctx, x, y, L, W2, 7); rctx.fill();
+  rctx.strokeStyle = "rgba(0,0,0,0.5)"; rctx.lineWidth = 1;
+  rr(rctx, x, y, L, W2, 7); rctx.stroke();
+  // ルーフ（窓）
+  rctx.fillStyle = "rgba(10,16,24,0.55)";
+  rr(rctx, x + L * 0.30, y + W2 * 0.14, L * 0.30, W2 * 0.72, 4); rctx.fill();
+  // フロントランプ
+  rctx.fillStyle = "rgba(255,244,200,0.85)";
+  rr(rctx, x + L - 5, y + 3, 3, W2 * 0.22, 1.5); rctx.fill();
+  rr(rctx, x + L - 5, y + W2 - 3 - W2 * 0.22, 3, W2 * 0.22, 1.5); rctx.fill();
+  // ブレーキ灯
+  if (braking) {
+    rctx.fillStyle = "#ff4444";
+    rctx.shadowColor = "#ff3333"; rctx.shadowBlur = 10;
+    rr(rctx, x + 2, y + 3, 4, W2 * 0.24, 1.5); rctx.fill();
+    rr(rctx, x + 2, y + W2 - 3 - W2 * 0.24, 4, W2 * 0.24, 1.5); rctx.fill();
+    rctx.shadowBlur = 0;
+  }
+  if (isEgo) {
+    rctx.strokeStyle = "rgba(57,198,222,0.5)";
+    rr(rctx, x - 2, y - 2, L + 4, W2 + 4, 8); rctx.stroke();
+  }
+  rctx.restore();
+}
+
+function shade(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = clamp(Math.round((n >> 16 & 255) * f), 0, 255);
+  const g = clamp(Math.round((n >> 8 & 255) * f), 0, 255);
+  const b = clamp(Math.round((n & 255) * f), 0, 255);
+  return `rgb(${r},${g},${b})`;
+}
+
+function drawBracket(p, camTh) {
+  const L = CFG.CAR_LEN * SCALE / 2 + 7, W2 = CFG.CAR_W * SCALE / 2 + 6;
+  const [cx, cy] = w2s(p.x, p.y);
+  rctx.strokeStyle = "#3ddc84"; rctx.lineWidth = 2;
+  rctx.save();
+  rctx.translate(cx, cy);
+  rctx.rotate(p.th - camTh);
+  const s = 9;
+  const corners = [[-1,-1],[1,-1],[1,1],[-1,1]];
+  rctx.beginPath();
+  for (const [ux, uy] of corners) {
+    const px = ux * L, py = uy * W2;
+    rctx.moveTo(px - ux * s, py); rctx.lineTo(px, py); rctx.lineTo(px, py - uy * s);
+  }
+  rctx.stroke();
+  rctx.restore();
+}
+
+function drawSetBadge(px, py) {
+  const r = 16;
+  rctx.save();
+  rctx.fillStyle = "rgba(10,14,19,0.85)";
+  rctx.beginPath(); rctx.arc(px, py, r, 0, 7); rctx.fill();
+  rctx.strokeStyle = "rgba(255,255,255,0.25)"; rctx.lineWidth = 2.5;
+  rctx.beginPath(); rctx.arc(px, py, r - 3, 0, 7); rctx.stroke();
+  const frac = clamp(ego.v / Math.max(params.setSpeed / 3.6, 1), 0, 1);
+  rctx.strokeStyle = "#35c4dc";
+  rctx.beginPath();
+  rctx.arc(px, py, r - 3, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+  rctx.stroke();
+  rctx.fillStyle = "#cfe9f2"; rctx.textAlign = "center"; rctx.textBaseline = "middle";
+  rctx.font = "600 9.5px ui-monospace,monospace";
+  rctx.fillText(String(params.setSpeed), px, py + 0.5);
+  rctx.restore();
+}
+
+/* ---------- charts ---------- */
+function drawCharts() {
+  const W = chartView.w, H = chartView.h;
+  const padL = 44, padR = 12, padT = 8, padB = 16, gapY = 18;
+  const plotH = H - padT - padB - gapY * 2;
+  const h1 = plotH * 0.42;
+  const h2 = plotH * 0.33;
+  const h3 = plotH - h1 - h2;
+  const y1 = padT, y2 = y1 + h1 + gapY, y3 = y2 + h2 + gapY;
+
+  cctx.clearRect(0, 0, W, H);
+
+  const tEnd = buffer.length ? buffer[buffer.length - 1].t : 0;
+  const t0 = tEnd - 30;
+  const tx = t => padL + (t - t0) / 30 * (W - padL - padR);
+
+  // ---- 上段：速度 ----
+  let vmax = 120;
+  for (const s of buffer) vmax = Math.max(vmax, s.vEgo * 3.6, isNaN(s.vLead) ? 0 : s.vLead * 3.6);
+  vmax = Math.ceil((vmax + 10) / 20) * 20;
+  const vy = v => y1 + h1 - clamp(v / vmax, 0, 1) * h1;
+
+  subBg(padL, y1, W - padL - padR, h1);
+  cctx.strokeStyle = "rgba(255,255,255,0.07)";
+  cctx.fillStyle = "#5f6b78";
+  cctx.font = "10px ui-monospace,monospace";
+  cctx.textAlign = "right"; cctx.textBaseline = "middle";
+  for (let v = 0; v <= vmax; v += 20) {
+    const py = vy(v);
+    cctx.beginPath(); cctx.moveTo(padL, py); cctx.lineTo(W - padR, py); cctx.stroke();
+    cctx.fillText(String(v), padL - 6, py);
+  }
+  // 設定車速
+  dashLine(tx(t0), vy(params.setSpeed), tx(tEnd), vy(params.setSpeed), "rgba(255,255,255,0.35)");
+  // 先行車速度
+  plotSeries(buffer, t0, tx, s => isNaN(s.vLead) ? null : vy(s.vLead * 3.6), "#aab4bf", 1.5);
+  // 自車速度
+  plotSeries(buffer, t0, tx, s => vy(s.vEgo * 3.6), "#35c4dc", 2);
+  cctx.fillStyle = "#93a1af"; cctx.textAlign = "left"; cctx.textBaseline = "top";
+  cctx.font = "10.5px sans-serif";
+  cctx.fillText(`速度 (km/h)　─ 自車 ─ 先行車 ‥ 設定 ${params.setSpeed}`, padL, y1 + 4);
+
+  // ---- 中段：車間距離 ----
+  let gmax = 40;
+  for (const s of buffer) gmax = Math.max(gmax, isNaN(s.gap) ? 0 : s.gap, isNaN(s.gapDes) ? 0 : s.gapDes);
+  gmax = Math.ceil((gmax + 5) / 10) * 10;
+  const gy = g => y2 + h2 - clamp(g / gmax, 0, 1) * h2;
+
+  subBg(padL, y2, W - padL - padR, h2);
+  cctx.strokeStyle = "rgba(255,255,255,0.07)";
+  cctx.fillStyle = "#5f6b78";
+  cctx.font = "10px ui-monospace,monospace";
+  cctx.textAlign = "right"; cctx.textBaseline = "middle";
+  for (let g = 0; g <= gmax; g += gmax / 4) {
+    const py = gy(g);
+    cctx.beginPath(); cctx.moveTo(padL, py); cctx.lineTo(W - padR, py); cctx.stroke();
+    cctx.fillText(String(Math.round(g)), padL - 6, py);
+  }
+  dashSeries(buffer, t0, tx, s => isNaN(s.gapDes) ? null : gy(s.gapDes), "#ffb454", 1.4);
+  plotSeries(buffer, t0, tx, s => isNaN(s.gap) ? null : gy(s.gap), "#3ddc84", 2);
+  cctx.fillStyle = "#93a1af"; cctx.textAlign = "left";
+  cctx.font = "10.5px sans-serif";
+  cctx.fillText(`車間距離 (m)　─ 実際 ┄ 目標`, padL, y2 + 4);
+
+  // ---- 下段：自車加速度 ----
+  const AMAXV = 4;
+  const ay = a => y3 + h3 / 2 - clamp(a / AMAXV, -1, 1) * (h3 / 2);
+
+  subBg(padL, y3, W - padL - padR, h3);
+  // 快適域（±2 m/s²）
+  cctx.fillStyle = "rgba(61,220,132,0.06)";
+  cctx.fillRect(padL, ay(2), W - padL - padR, ay(-2) - ay(2));
+  cctx.font = "10px ui-monospace,monospace";
+  cctx.textAlign = "right"; cctx.textBaseline = "middle";
+  for (let a = -AMAXV; a <= AMAXV; a += 2) {
+    const py = ay(a);
+    cctx.strokeStyle = a === 0 ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.07)";
+    cctx.beginPath(); cctx.moveTo(padL, py); cctx.lineTo(W - padR, py); cctx.stroke();
+    cctx.fillStyle = "#5f6b78";
+    cctx.fillText(String(a), padL - 6, py);
+  }
+  plotSeries(buffer, t0, tx, s => isNaN(s.aEgo) ? null : ay(clamp(s.aEgo, -AMAXV, AMAXV)), "#ffa94d", 2);
+  cctx.fillStyle = "#93a1af"; cctx.textAlign = "left"; cctx.textBaseline = "top";
+  cctx.font = "10.5px sans-serif";
+  cctx.fillText(`自車加速度 (m/s²)　緑帯 = 快適域 ±2`, padL, y3 + 4);
+
+  // 時間軸（最下段の下）
+  cctx.fillStyle = "#5f6b78"; cctx.textAlign = "center"; cctx.textBaseline = "top";
+  for (let k = 0; k <= 6; k++) {
+    const tt = tEnd - 30 + k * 5;
+    if (tt < t0) continue;
+    cctx.fillText(`${Math.round(tEnd - tt)}s前`, tx(tt), y3 + h3 + 4);
+  }
+}
+function subBg(x, y, w, h) {
+  cctx.fillStyle = "rgba(255,255,255,0.02)";
+  cctx.fillRect(x, y, w, h);
+}
+function plotSeries(buf, t0, tx, fy, color, lw) {
+  cctx.strokeStyle = color; cctx.lineWidth = lw;
+  cctx.lineJoin = "round"; cctx.beginPath();
+  let pen = false;
+  for (const s of buf) {
+    if (s.t < t0) continue;
+    const y = fy(s);
+    if (y == null) { pen = false; continue; }
+    const X = tx(s.t);
+    if (!pen) { cctx.moveTo(X, y); pen = true; }
+    else cctx.lineTo(X, y);
+  }
+  cctx.stroke();
+}
+function dashSeries(buf, t0, tx, fy, color, lw) {
+  cctx.setLineDash([5, 4]);
+  plotSeries(buf, t0, tx, fy, color, lw);
+  cctx.setLineDash([]);
+}
+function dashLine(x1, y1, x2, y2, color) {
+  cctx.strokeStyle = color; cctx.lineWidth = 1.2;
+  cctx.setLineDash([6, 5]);
+  cctx.beginPath(); cctx.moveTo(x1, y1); cctx.lineTo(x2, y2); cctx.stroke();
+  cctx.setLineDash([]);
+}
+
+/* ---------- interaction ---------- */
+let drag = null;
+
+function canvasPos(e) {
+  const r = roadCv.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+
+roadCv.addEventListener("pointerdown", e => {
+  const p = canvasPos(e);
+  const wpt = s2w(p.x, p.y);
+
+  // 既存車をつかんだ？（ワールド座標でヒット判定）
+  for (let i = others.length - 1; i >= 0; i--) {
+    const c = others[i];
+    const cp = roadPose(c.x, c.laneOffset);
+    const dx = wpt.wx - cp.x, dy = wpt.wy - cp.y;
+    const along = dx * Math.cos(cp.th) + dy * Math.sin(cp.th);
+    const lat   = -dx * Math.sin(cp.th) + dy * Math.cos(cp.th);
+    if (Math.abs(along) < CFG.CAR_LEN * 0.7 && Math.abs(lat) < 1.4) {
+      drag = { car: c, lastW: wpt, lastT: performance.now(), v: c.v };
+      roadCv.style.cursor = "grabbing";
+      roadCv.setPointerCapture(e.pointerId);
+      return;
+    }
+  }
+  // 手動シナリオ：空きスペースで生成（自車前方）
+  if (scenarioName === "manual") {
+    const ep = roadPose(ego.x, 0);
+    const relX = wpt.wx - ep.x, relY = wpt.wy - ep.y;
+    const sRel = relX * Math.cos(ep.th) + relY * Math.sin(ep.th);
+    if (sRel > 15) {
+      others.push({
+        x: ego.x + sRel, v: Math.max(8, ego.v * 0.85), a: 0, aCmd: 0,
+        laneOffset: clamp((relX * -Math.sin(ep.th) + relY * Math.cos(ep.th)), -1, 1),
+        targetOffset: 0,
+        kind: "manual", manual: true, brake: false,
+        ph: "-", pt: 0, color: "#e0b64f"
+      });
+    }
+  }
+});
+
+roadCv.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const p = canvasPos(e);
+  const now = performance.now();
+  const dt = Math.max((now - drag.lastT) / 1000, 0.001);
+  const wpt = s2w(p.x, p.y);
+  const cp = roadPose(drag.car.x, drag.car.laneOffset);
+  const dx = wpt.wx - drag.lastW.wx, dy = wpt.wy - drag.lastW.wy;
+  // 車の接線方向に動かすと前後、法線方向に動かすと横位置を調整
+  const ds  = dx * Math.cos(cp.th) + dy * Math.sin(cp.th);
+  const dlat = -dx * Math.sin(cp.th) + dy * Math.cos(cp.th);
+  drag.car.x += ds;
+  drag.car.laneOffset = clamp(drag.car.laneOffset + dlat, -1.0, 1.0);
+  drag.car.targetOffset = drag.car.laneOffset;
+  const iv = clamp(ds / dt, -30, 60);
+  drag.v = drag.v * 0.65 + iv * 0.35;
+  drag.car.v = Math.max(0, drag.v);
+  drag.lastW = wpt; drag.lastT = now;
+});
+
+window.addEventListener("pointerup", () => {
+  if (drag) {
+    drag.car.manual = true;
+    drag = null;
+    roadCv.style.cursor = "crosshair";
+  }
+});
+
+/* ---------- UI wiring ---------- */
+const $ = id => document.getElementById(id);
+
+$("setSpeedRange").addEventListener("input", e => {
+  params.setSpeed = +e.target.value;
+  $("setSpeedVal").textContent = params.setSpeed;
+});
+$("hwRange").addEventListener("input", e => {
+  params.headway = +e.target.value;
+  $("hwVal").textContent = params.headway.toFixed(1);
+});
+
+document.querySelectorAll("#scenarioBtns button").forEach(b =>
+  b.addEventListener("click", () => setScenario(b.dataset.scenario)));
+
+document.querySelectorAll("#modeBtns button").forEach(b =>
+  b.addEventListener("click", () => setControlMode(b.dataset.mode)));
+document.querySelectorAll("#stBtns button").forEach(b =>
+  b.addEventListener("click", () => setStationaryPolicy(b.dataset.st)));
+
+$("alatRange").addEventListener("input", e => {
+  params.alat = +e.target.value;
+  $("alatVal").textContent = params.alat.toFixed(1);
+});
+$("recogRange").addEventListener("input", e => {
+  params.recog = +e.target.value;
+  $("recogVal").textContent = params.recog === 0 ? "無制限" : `${params.recog} m`;
+});
+
+$("accBtn").addEventListener("click", () => setACC(!accOn));
+
+const PERIOD_OPTS = [0, 0.05, 0.1, 0.2];
+$("senPeriod").addEventListener("input", e => {
+  const i = +e.target.value;
+  params.sens.period = PERIOD_OPTS[i];
+  $("spVal").textContent = ["連続", "50 Hz", "10 Hz", "5 Hz"][i];
+});
+$("senNg").addEventListener("input", e => {
+  params.sens.ng = +e.target.value;
+  $("ngVal").textContent = params.sens.ng.toFixed(1);
+});
+$("senNv").addEventListener("input", e => {
+  params.sens.nv = +e.target.value;
+  $("nvVal").textContent = params.sens.nv.toFixed(2);
+});
+$("senAlpha").addEventListener("input", e => {
+  params.sens.alpha = +e.target.value;
+  $("alVal").textContent = params.sens.alpha.toFixed(2);
+});
+$("senConfirm").addEventListener("input", e => {
+  params.sens.confirm = +e.target.value;
+  $("cfVal").textContent = params.sens.confirm.toFixed(2);
+});
+$("senHold").addEventListener("input", e => {
+  params.sens.hold = +e.target.value;
+  $("hdVal").textContent = params.sens.hold.toFixed(2);
+});
+
+function updatePauseBtn() {
+  $("pauseBtn").textContent = running ? "⏸ 一時停止" : "▶ 再生";
+}
+$("pauseBtn").addEventListener("click", () => {
+  if (!collided) { running = !running; updatePauseBtn(); }
+});
+$("resetBtn").addEventListener("click", reset);
+
+window.addEventListener("keydown", e => {
+  if (e.code === "ArrowUp") {
+    if (accOn) {
+      params.setSpeed = clamp(params.setSpeed + 5, 30, 150);
+      $("setSpeedRange").value = params.setSpeed;
+      $("setSpeedVal").textContent = params.setSpeed;
+    } else {
+      driverKeys.up = true;
+    }
+    e.preventDefault();
+  } else if (e.code === "ArrowDown") {
+    if (accOn) {
+      params.setSpeed = clamp(params.setSpeed - 5, 30, 150);
+      $("setSpeedRange").value = params.setSpeed;
+      $("setSpeedVal").textContent = params.setSpeed;
+    } else {
+      driverKeys.down = true;
+    }
+    e.preventDefault();
+  } else if (e.code === "Space") {
+    if (!collided) { running = !running; updatePauseBtn(); }
+    e.preventDefault();
+  } else if (e.code === "KeyR") {
+    reset();
+  } else if (e.code === "KeyA") {
+    setACC(!accOn);
+    e.preventDefault();
+  }
+});
+
+window.addEventListener("keyup", e => {
+  if (e.code === "ArrowUp") driverKeys.up = false;
+  if (e.code === "ArrowDown") driverKeys.down = false;
+});
+
+function updateHint() {
+  let s = "現在: " + SCENARIOS[scenarioName].label
+        + "｜制御: " + params.mode.toUpperCase()
+        + (params.stObj === "ignore" ? "｜静止物:無視" : "")
+        + (params.sens.period || params.sens.ng || params.sens.nv ? "｜センサ劣化 ON" : "")
+        + (params.sens.confirm > 0 ? `｜確定遅延 ${params.sens.confirm.toFixed(2)}s` : "")
+        + (!accOn ? "｜ACC OFF（手動運転）" : "")
+        + " — " + SCENARIOS[scenarioName].hint;
+  $("hintText").textContent = s;
+  $("srStatus").textContent = s;
+}
+
+/* ---------- main loop ---------- */
+let lastTs = performance.now();
+let accumulator = 0;
+
+function frame(ts) {
+  const el = Math.min((ts - lastTs) / 1000, 0.1);
+  lastTs = ts;
+  if (running && !collided) {
+    accumulator = Math.min(accumulator + el, 0.2);
+    while (accumulator + 1e-12 >= CFG.dt) {
+      physics(CFG.dt);
+      accumulator -= CFG.dt;
+    }
+  }
+  drawRoad();
+  drawCharts();
+  requestAnimationFrame(frame);
+}
+
+view = resizeCanvas(roadCv, rctx);
+chartView = resizeCanvas(chartCv, cctx);
+updateHint();
+updatePauseBtn();
+reset();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
