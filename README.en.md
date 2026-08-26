@@ -3,7 +3,7 @@
 English | [日本語](README.md)
 
 [![Tests](https://github.com/AFFlyer/acc-simulator/actions/workflows/test.yml/badge.svg)](https://github.com/AFFlyer/acc-simulator/actions/workflows/test.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
 A deterministic, dependency-free browser simulator for exploring adaptive cruise control (ACC) behavior. It supports controller comparison, degraded sensor and target-tracking models, selectable stationary-object policies, curve-aware speed planning, and manual driving.
 
@@ -56,4 +56,4 @@ The 42 deterministic checks cover standard scenarios, stationary-object stopping
 
 This project is intended for education, controller comparison, and parameter-sensitivity experiments. It is not a vehicle ECU, a functional-safety analysis, a homologation tool, or a validated model of a specific vehicle. Tire dynamics, grade, aerodynamics, load transfer, communication delays, occlusion, false detections, and diagnostics are simplified or absent.
 
-Contributions are described in [CONTRIBUTING.md](CONTRIBUTING.md). The project is available under the [MIT License](LICENSE).
+Contributions are described in [CONTRIBUTING.md](CONTRIBUTING.md). The project is available under the [Apache License 2.0](LICENSE).

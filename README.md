@@ -3,7 +3,7 @@
 [English](README.en.md) | 日本語
 
 [![Tests](https://github.com/AFFlyer/acc-simulator/actions/workflows/test.yml/badge.svg)](https://github.com/AFFlyer/acc-simulator/actions/workflows/test.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
 車のアダプティブクルーズコントロール（ACC）の挙動を再現する、依存関係のないブラウザシミュレーターです。
 制御方式の切替比較、センサ劣化・目標トラッキングの模倣、静止物ポリシー、カーブ予見減速、
@@ -111,4 +111,4 @@ Node.js 18 以上で `npm test` を実行します。ランタイム依存やビ
 
 ## ライセンス
 
-[MIT License](LICENSE)
+[Apache License 2.0](LICENSE)
